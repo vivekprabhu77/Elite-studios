@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import logo from '../assets/ELITE STUDIOS.png';
 import { Send } from 'lucide-react';
+import { prefetchPortfolio } from '../utils/portfolioStore';
 
 export default function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -69,6 +70,9 @@ export default function Navbar() {
                 <NavLink
                   key={item.label}
                   to={item.to}
+                  onMouseEnter={item.to === '/work' ? () => prefetchPortfolio({ imageLimit: 6 }) : undefined}
+                  onFocus={item.to === '/work' ? () => prefetchPortfolio({ imageLimit: 6 }) : undefined}
+                  onTouchStart={item.to === '/work' ? () => prefetchPortfolio({ imageLimit: 6 }) : undefined}
                   className={`text-[10px] font-bold tracking-[0.25em] transition-all duration-300 relative py-1 uppercase ${
                     isActive ? 'text-[#B68631]' : 'text-[#393E41]/80 hover:text-[#B68631]'
                   }`}
@@ -95,7 +99,11 @@ export default function Navbar() {
 
           {/* Mobile Menu Button */}
           <button
-            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            onClick={() => {
+              const next = !isMobileMenuOpen;
+              setIsMobileMenuOpen(next);
+              if (next) prefetchPortfolio({ imageLimit: 6 });
+            }}
             className="lg:hidden p-2.5 z-50 relative focus:outline-none ml-auto flex items-center justify-center min-w-[44px] min-h-[44px]"
             aria-label="Toggle navigation menu"
             aria-expanded={isMobileMenuOpen}

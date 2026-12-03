@@ -53,11 +53,19 @@ export default async function handler(req, res) {
     }
 
     // Strip base64 prefix if present
-    const base64Data = imageBase64.replace(/^data:image\/\w+;base64,/, '');
+    const base64Data = imageBase64.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
     const buffer = Buffer.from(base64Data, 'base64');
 
-    const ext = filename ? filename.substring(filename.lastIndexOf('.')) : '.jpg';
-    const fileKey = `projects/project-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext || '.jpg'}`;
+    const mimeExtMap = {
+      'image/webp': '.webp',
+      'image/avif': '.avif',
+      'image/jpeg': '.jpg',
+      'image/jpg': '.jpg',
+      'image/png': '.png',
+    };
+    const origExt = filename && filename.includes('.') ? filename.substring(filename.lastIndexOf('.')) : '';
+    const ext = mimeExtMap[mimeType] || origExt || '.jpg';
+    const fileKey = `projects/project-${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
 
     const command = new PutObjectCommand({
       Bucket: R2_BUCKET_NAME,

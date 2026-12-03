@@ -1,7 +1,12 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useSearchParams, useLocation } from 'react-router-dom';
 import { ArrowUpRight, Image as ImageIcon, RefreshCw } from 'lucide-react';
-import { getCachedProjects, fetchProjects } from '../utils/portfolioStore';
+import {
+  getCachedProjects,
+  fetchProjects,
+  preconnectImageOrigins,
+  preloadProjectImages
+} from '../utils/portfolioStore';
 
 const CATEGORY_TABS = [
   'ALL',
@@ -65,15 +70,28 @@ function ProjectSkeletonCard() {
  * - Graceful per-image error fallback
  */
 function ProjectCard({ project, idx }) {
+  const imgRef = useRef(null);
   const [imageLoaded, setImageLoaded] = useState(false);
   const [imageError, setImageError] = useState(false);
+
+  // Instant display when image is already in browser cache / prefetched
+  useEffect(() => {
+    setImageError(false);
+    const el = imgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setImageLoaded(true);
+    } else {
+      setImageLoaded(false);
+    }
+  }, [project.src]);
 
   const hasExternalLink = Boolean(project.website_url);
   const targetUrl = project.website_url || project.src;
   const linkLabel = hasExternalLink ? 'Visit Live Website' : 'View Full Image';
 
-  // Prioritize the first viewport (first 3 cards on desktop, 1-2 on mobile)
-  const isAboveTheFold = idx < 3;
+  // Eager-load the full above-the-fold grid (top 6 cards), prioritizing the top row
+  const isAboveTheFold = idx < 6;
+  const fetchPriority = idx < 3 ? 'high' : idx < 6 ? 'auto' : 'low';
 
   return (
     <div className="group flex flex-col bg-[#393E41] border border-transparent hover:border-[#B68631]/50 transition-all duration-500 rounded-none overflow-hidden shadow-md">
@@ -92,16 +110,17 @@ function ProjectCard({ project, idx }) {
 
         {project.src && !imageError ? (
           <img
+            ref={imgRef}
             src={project.src}
             alt={project.client || project.title}
             width="800"
             height="500"
             loading={isAboveTheFold ? 'eager' : 'lazy'}
-            fetchPriority={isAboveTheFold ? 'high' : 'low'}
+            fetchPriority={fetchPriority}
             decoding="async"
             onLoad={() => setImageLoaded(true)}
             onError={() => setImageError(true)}
-            className={`w-full h-full object-cover filter brightness-[0.9] group-hover:brightness-100 group-hover:scale-105 transition-all duration-700 block ${
+            className={`w-full h-full object-cover filter brightness-[0.9] group-hover:brightness-100 group-hover:scale-105 transition-[opacity,transform,filter] duration-200 block ${
               imageLoaded ? 'opacity-100' : 'opacity-0'
             }`}
           />
@@ -187,6 +206,14 @@ export default function FeaturedProjects() {
   const [status, setStatus] = useState(cached && cached.length > 0 ? 'success' : 'loading');
   const [errorMessage, setErrorMessage] = useState('');
   const [activeCategory, setActiveCategory] = useState(getInitialCategory);
+  const hasDataRef = useRef(Boolean(cached && cached.length > 0));
+
+  useEffect(() => {
+    if (cached && cached.length > 0) {
+      preconnectImageOrigins(cached);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Sync category if URL search params or route state change
   useEffect(() => {
@@ -223,21 +250,24 @@ export default function FeaturedProjects() {
     try {
       const data = await fetchProjects({ forceRefresh: isRetry });
       if (Array.isArray(data)) {
+        hasDataRef.current = data.length > 0;
+        preconnectImageOrigins(data);
+        preloadProjectImages(data, 6);
         setProjects(data);
         setStatus(data.length > 0 ? 'success' : 'empty');
-      } else {
+      } else if (!hasDataRef.current) {
         setStatus('error');
         setErrorMessage('Unable to retrieve portfolio data.');
       }
     } catch (err) {
       console.error('[Portfolio Load Error]', err);
       // If we already had cached projects, maintain display without crashing
-      if (!projects || projects.length === 0) {
+      if (!hasDataRef.current) {
         setStatus('error');
         setErrorMessage('Failed to connect to the database. Please check your connection.');
       }
     }
-  }, [projects]);
+  }, []);
 
   useEffect(() => {
     let isMounted = true;

@@ -1,15 +1,17 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, Suspense, lazy } from 'react';
 import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Home from './pages/Home';
 import Work from './pages/Work';
-import About from './pages/About';
-import ServicesPage from './pages/ServicesPage';
-import Contact from './pages/Contact';
-import Admin from './pages/Admin';
-import TermsPage from './pages/TermsPage';
-import NotFound from './pages/NotFound';
+import { prefetchPortfolio } from './utils/portfolioStore';
+
+const About = lazy(() => import('./pages/About'));
+const ServicesPage = lazy(() => import('./pages/ServicesPage'));
+const Contact = lazy(() => import('./pages/Contact'));
+const Admin = lazy(() => import('./pages/Admin'));
+const TermsPage = lazy(() => import('./pages/TermsPage'));
+const NotFound = lazy(() => import('./pages/NotFound'));
 
 import WhatsAppButton from './components/WhatsAppButton';
 
@@ -115,6 +117,29 @@ export default function App() {
     return () => clearTimeout(timer);
   }, []);
 
+  // Background-warm portfolio JSON, R2 TLS preconnect, and top images while user is on landing view
+  useEffect(() => {
+    let idleId = null;
+    let timeoutId = null;
+
+    const warm = () => {
+      prefetchPortfolio({ imageLimit: 6 });
+    };
+
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      idleId = window.requestIdleCallback(warm, { timeout: 1200 });
+    } else {
+      timeoutId = setTimeout(warm, 400);
+    }
+
+    return () => {
+      if (idleId !== null && typeof window !== 'undefined' && 'cancelIdleCallback' in window) {
+        window.cancelIdleCallback(idleId);
+      }
+      if (timeoutId !== null) clearTimeout(timeoutId);
+    };
+  }, []);
+
   return (
     <div className="relative bg-[#F9F6F0] text-[#393E41] min-h-screen selection:bg-[#B68631] selection:text-[#F9F6F0] overflow-x-clip">
 
@@ -127,16 +152,18 @@ export default function App() {
       <main>
         <ScrollToTop />
         <RevealObserver />
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/services" element={<ServicesPage />} />
-          <Route path="/work" element={<Work />} />
-          <Route path="/about" element={<About />} />
-          <Route path="/contact" element={<Contact />} />
-          <Route path="/admin" element={<Admin />} />
-          <Route path="/terms" element={<TermsPage />} />
-          <Route path="*" element={<NotFound />} />
-        </Routes>
+        <Suspense fallback={<div className="min-h-screen bg-[#F9F6F0]" />}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/services" element={<ServicesPage />} />
+            <Route path="/work" element={<Work />} />
+            <Route path="/about" element={<About />} />
+            <Route path="/contact" element={<Contact />} />
+            <Route path="/admin" element={<Admin />} />
+            <Route path="/terms" element={<TermsPage />} />
+            <Route path="*" element={<NotFound />} />
+          </Routes>
+        </Suspense>
       </main>
 
       {/* Structured Footer */}

@@ -2,21 +2,88 @@ const API_BASE_URL = '/api/projects';
 const UPLOAD_API_URL = '/api/upload';
 
 const STORAGE_KEY = 'elite_portfolio_projects_v2';
-const MEMORY_CACHE_TTL = 30000; // 30 seconds fresh memory cache
-const STORAGE_CACHE_TTL = 5 * 60 * 1000; // 5 minutes storage fallback
+const MEMORY_CACHE_TTL = 60 * 1000; // 1 minute fresh memory cache
+const STORAGE_CACHE_TTL = 30 * 60 * 1000; // 30 minutes storage SWR window
 
 let memoryCache = null;
 let lastFetchedTime = 0;
 let inFlightPromise = null;
+const preconnectedOrigins = new Set();
+const warmedImageUrls = new Set();
 
-// No-op export for backwards compatibility (browser native eager/lazy loading replaces this)
-export function preloadProjectImages(_projects) {
-  // Intentionally avoided: native browser loading="eager" and fetchpriority="high"
-  // handles visible images without flooding the network pipeline.
+/**
+ * Injects <link rel="preconnect"> and <link rel="dns-prefetch"> for external
+ * image origins (e.g., Cloudflare R2) so TLS/DNS handshake starts early.
+ */
+export function preconnectImageOrigins(projects) {
+  if (typeof document === 'undefined' || !Array.isArray(projects)) return;
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+
+  for (const project of projects) {
+    if (!project?.src || typeof project.src !== 'string') continue;
+    try {
+      const url = new URL(project.src, currentOrigin || undefined);
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+      if (url.origin === currentOrigin || preconnectedOrigins.has(url.origin)) continue;
+
+      preconnectedOrigins.add(url.origin);
+
+      const dns = document.createElement('link');
+      dns.rel = 'dns-prefetch';
+      dns.href = url.origin;
+      document.head.appendChild(dns);
+
+      const preconnect = document.createElement('link');
+      preconnect.rel = 'preconnect';
+      preconnect.href = url.origin;
+      preconnect.crossOrigin = 'anonymous';
+      document.head.appendChild(preconnect);
+    } catch {
+      // Ignore malformed/data URLs
+    }
+  }
+}
+
+/**
+ * Gently preloads the top N portfolio images in small batches (2 at a time)
+ * without CORS requirements, populating browser HTTP & decode caches.
+ */
+export function preloadProjectImages(projects, limit = 6) {
+  if (typeof window === 'undefined' || !Array.isArray(projects) || projects.length === 0) {
+    return;
+  }
+
+  const queue = [];
+  for (const project of projects) {
+    const src = project?.src;
+    if (!src || warmedImageUrls.has(src)) continue;
+    warmedImageUrls.add(src);
+    queue.push(src);
+    if (queue.length >= limit) break;
+  }
+
+  if (queue.length === 0) return;
+
+  const CONCURRENCY = 2;
+  let index = 0;
+
+  const loadNext = () => {
+    if (index >= queue.length) return;
+    const src = queue[index++];
+    const img = new Image();
+    img.decoding = 'async';
+    img.onload = loadNext;
+    img.onerror = loadNext;
+    img.src = src;
+  };
+
+  for (let i = 0; i < Math.min(CONCURRENCY, queue.length); i++) {
+    loadNext();
+  }
 }
 
 // Helper to compress & convert image File to lightweight WebP/JPEG Base64
-function compressImage(file, maxWidth = 1920, quality = 0.85) {
+function compressImage(file, maxWidth = 1200, quality = 0.78) {
   return new Promise((resolve) => {
     const reader = new FileReader();
     reader.readAsDataURL(file);
@@ -66,12 +133,24 @@ function formatProjectSrc(src) {
 }
 
 /**
- * Returns cached projects if available and recent, or null if uninitialized/expired.
- * This allows components to know data is loading instead of incorrectly assuming projects.length === 0.
+ * Returns whether the in-memory/stored cache is still within its fresh TTL.
  */
-export function getCachedProjects() {
+export function isPortfolioCacheFresh() {
   if (memoryCache && Array.isArray(memoryCache) && memoryCache.length > 0) {
-    return memoryCache;
+    return Date.now() - lastFetchedTime < MEMORY_CACHE_TTL;
+  }
+  return false;
+}
+
+/**
+ * Returns cached projects if available (including stale localStorage entries for
+ * instant Stale-While-Revalidate UI rendering), or null if empty/unavailable.
+ */
+export function getCachedProjects({ maxAge } = {}) {
+  if (memoryCache && Array.isArray(memoryCache) && memoryCache.length > 0) {
+    if (typeof maxAge !== 'number' || Date.now() - lastFetchedTime < maxAge) {
+      return memoryCache;
+    }
   }
 
   if (typeof window === 'undefined') return null;
@@ -82,9 +161,9 @@ export function getCachedProjects() {
       const parsed = JSON.parse(stored);
       if (parsed && Array.isArray(parsed.data) && parsed.data.length > 0) {
         const age = Date.now() - (parsed.timestamp || 0);
-        if (age < STORAGE_CACHE_TTL) {
+        if (typeof maxAge !== 'number' || age < maxAge) {
           memoryCache = parsed.data;
-          lastFetchedTime = parsed.timestamp;
+          lastFetchedTime = parsed.timestamp || 0;
           return parsed.data;
         }
       }
@@ -137,6 +216,7 @@ export async function fetchProjects(options = {}) {
 
           memoryCache = formatted;
           lastFetchedTime = Date.now();
+          preconnectImageOrigins(formatted);
 
           if (typeof window !== 'undefined') {
             try {
@@ -157,7 +237,7 @@ export async function fetchProjects(options = {}) {
     }
 
     // Fallback to cached data if network failed
-    const fallback = getCachedProjects();
+    const fallback = getCachedProjects({ maxAge: STORAGE_CACHE_TTL }) || getCachedProjects();
     if (fallback) {
       return fallback;
     }
@@ -176,6 +256,25 @@ export async function fetchProjects(options = {}) {
       inFlightPromise = null;
     }
   }
+}
+
+/**
+ * Prefetches portfolio metadata, preconnects R2 origin, and warms top images.
+ * Safe to call multiple times (deduplicated).
+ */
+export async function prefetchPortfolio({ imageLimit = 6 } = {}) {
+  const cached = getCachedProjects();
+  if (cached && cached.length > 0) {
+    preconnectImageOrigins(cached);
+    preloadProjectImages(cached, imageLimit);
+  }
+
+  const projects = await fetchProjects();
+  if (Array.isArray(projects) && projects.length > 0) {
+    preconnectImageOrigins(projects);
+    preloadProjectImages(projects, imageLimit);
+  }
+  return projects;
 }
 
 export function getProjects() {

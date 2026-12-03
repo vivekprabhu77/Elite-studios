@@ -32,6 +32,7 @@ function getDbPool() {
     waitForConnections: true,
     connectionLimit: 5,
     queueLimit: 0,
+    connectTimeout: 5000,
     enableKeepAlive: true,
     keepAliveInitialDelay: 10000
   });
@@ -63,8 +64,8 @@ export default async function handler(req, res) {
       if (isFresh) {
         res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
       } else {
-        // Fast edge caching: 15s edge cache + 59s background stale-while-revalidate
-        res.setHeader('Cache-Control', 'public, s-maxage=15, stale-while-revalidate=59');
+        // Fast browser + Vercel CDN edge caching: 1m browser, 5m edge fresh, 24h stale-while-revalidate
+        res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=86400');
       }
 
       // Optimize SELECT to only requested columns instead of SELECT *
