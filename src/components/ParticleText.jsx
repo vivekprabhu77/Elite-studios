@@ -155,6 +155,7 @@ export default function ParticleText(props) {
   const mcEnabled = !!mouseEnabled;
   const mcRadius = typeof mouseRadius === 'number' ? mouseRadius : 150;
   const mcForce = typeof mouseForce === 'number' ? mouseForce : 6;
+  const canvasBleed = Math.ceil(Math.max(80, mcRadius + 24));
 
   useEffect(() => {
     const container = containerRef.current;
@@ -182,11 +183,10 @@ export default function ParticleText(props) {
     let repY = new Float32Array(0);
     let cIdx = new Uint8Array(0);
 
-    let prevMx = -99999;
-    let prevMy = -99999;
-    let mouseSpeed = 0;
     let smoothX = -99999;
     let smoothY = -99999;
+
+    const bleed = canvasBleed;
 
     let cssW = 0;
     let cssH = 0;
@@ -231,11 +231,10 @@ export default function ParticleText(props) {
       if (W <= 0 || H <= 0) return;
 
       const off = document.createElement('canvas');
-      off.width = Math.max(1, Math.floor(W * dpr));
-      off.height = Math.max(1, Math.floor(H * dpr));
+      off.width = Math.max(1, Math.ceil(W));
+      off.height = Math.max(1, Math.ceil(H));
       const offCtx = off.getContext('2d', { willReadFrequently: true });
       if (!offCtx) return;
-      offCtx.scale(dpr, dpr);
 
       const fontFamily =
         '"Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
@@ -266,28 +265,23 @@ export default function ParticleText(props) {
       const lineStep = effectiveSize * lh;
       const totalH = effectiveSize * 0.85 + (lines.length - 1) * lineStep;
       const fitScale = Math.min(1, maxW / (widest || 1), maxH / (totalH || 1));
-      if (fitScale < 1) effectiveSize = Math.max(12, effectiveSize * fitScale);
+      if (fitScale < 1) effectiveSize = Math.max(12, Math.floor(effectiveSize * fitScale));
 
       const isAlignLeft = align === 'left';
-      offCtx.clearRect(0, 0, W, H);
+      offCtx.clearRect(0, 0, off.width, off.height);
       offCtx.fillStyle = '#fff';
       offCtx.font = `900 ${effectiveSize}px ${fontFamily}`;
       offCtx.textAlign = isAlignLeft ? 'left' : 'center';
       offCtx.textBaseline = 'top';
 
       const totalBlockH = (lines.length - 1) * lineStep + effectiveSize * 0.85;
-      const startY = Math.max(0, (H - totalBlockH) / 2);
-      const startX = isAlignLeft ? 2 : W / 2;
+      const startY = Math.round(Math.max(0, (H - totalBlockH) / 2));
+      const startX = isAlignLeft ? 2 : Math.round(W / 2);
       lines.forEach((line, idx) => {
-        offCtx.fillText(line, startX, startY + idx * lineStep);
+        offCtx.fillText(line, startX, Math.round(startY + idx * lineStep));
       });
 
-      const img = offCtx.getImageData(
-        0,
-        0,
-        Math.floor(W * dpr),
-        Math.floor(H * dpr)
-      );
+      const img = offCtx.getImageData(0, 0, off.width, off.height);
       const data = img.data;
 
       const pCount = Math.max(1, Math.min(50, particleCount));
@@ -296,10 +290,8 @@ export default function ParticleText(props) {
       let candidates = 0;
       for (let y = 0; y < H; y += stride) {
         for (let x = 0; x < W; x += stride) {
-          const ix = Math.floor(x * dpr);
-          const iy = Math.floor(y * dpr);
-          const idx = (iy * img.width + ix) * 4 + 3;
-          if (data[idx] > 128) candidates++;
+          const idx = (y * img.width + x) * 4 + 3;
+          if (data[idx] >= 96) candidates++;
         }
       }
 
@@ -319,10 +311,8 @@ export default function ParticleText(props) {
       let seen = 0;
       for (let y = 0; y < H && i < allocCount; y += stride) {
         for (let x = 0; x < W && i < allocCount; x += stride) {
-          const ix = Math.floor(x * dpr);
-          const iy = Math.floor(y * dpr);
-          const idx = (iy * img.width + ix) * 4 + 3;
-          if (data[idx] > 128) {
+          const idx = (y * img.width + x) * 4 + 3;
+          if (data[idx] >= 96) {
             if (seen % downsample === 0) {
               newOx[i] = x;
               newOy[i] = y;
@@ -377,13 +367,24 @@ export default function ParticleText(props) {
       );
       cssW = w;
       cssH = h;
-      canvas.width = Math.floor(cssW * dpr);
-      canvas.height = Math.floor(cssH * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      canvas.width = Math.floor((cssW + bleed * 2) * dpr);
+      canvas.height = Math.floor((cssH + bleed * 2) * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, bleed * dpr, bleed * dpr);
       sampleText();
     };
 
     resize();
+
+    let disposed = false;
+    const onFontsLoaded = () => {
+      if (disposed) return;
+      sampleText();
+      if (isStatic) staticDraw();
+    };
+    if (typeof document !== 'undefined' && document.fonts) {
+      document.fonts.ready.then(onFontsLoaded);
+      document.fonts.addEventListener?.('loadingdone', onFontsLoaded);
+    }
 
     reverseRef.current = false;
     hiddenRef.current = true;
@@ -402,13 +403,24 @@ export default function ParticleText(props) {
 
     const ro = new ResizeObserver(() => {
       resize();
+
+    let disposed = false;
+    const onFontsLoaded = () => {
+      if (disposed) return;
+      sampleText();
+      if (isStatic) staticDraw();
+    };
+    if (typeof document !== 'undefined' && document.fonts) {
+      document.fonts.ready.then(onFontsLoaded);
+      document.fonts.addEventListener?.('loadingdone', onFontsLoaded);
+    }
       if (isStatic) staticDraw();
       tryEnter?.();
     });
     ro.observe(container);
 
     const getCoords = (clientX, clientY) => {
-      const rect = canvas.getBoundingClientRect();
+      const rect = container.getBoundingClientRect();
       const scaleX = rect.width > 0 ? cssW / rect.width : 1;
       const scaleY = rect.height > 0 ? cssH / rect.height : 1;
       return {
@@ -417,66 +429,15 @@ export default function ParticleText(props) {
       };
     };
 
-    const triggerDisperse = (cx, cy, intensity = 1.0) => {
-      if (count <= 0) return;
-      const isMobile = cssW < 540;
-      const radius = isMobile ? Math.min(45, mcRadius * 0.75) : Math.max(70, mcRadius * 1.2);
-      const radiusSq = radius * radius;
-      const maxForce = isMobile ? 15 : 38;
-      for (let i = 0; i < count; i++) {
-        const dx = ox[i] - cx;
-        const dy = oy[i] - cy;
-        const distSq = dx * dx + dy * dy;
-        if (distSq < radiusSq) {
-          const dist = Math.max(1, Math.sqrt(distSq));
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const falloff = 1 - dist / radius;
-          const force = falloff * falloff * maxForce * intensity;
-          repX[i] += nx * force + (Math.random() - 0.5) * (isMobile ? 2 : 5);
-          repY[i] += ny * force + (Math.random() - 0.5) * (isMobile ? 2 : 5);
-        }
-      }
-    };
-
     const onMove = (e) => {
       if (!mcEnabled) return;
       const clientX = e.touches && e.touches.length > 0 ? e.touches[0].clientX : e.clientX;
       const clientY = e.touches && e.touches.length > 0 ? e.touches[0].clientY : e.clientY;
       const { x, y } = getCoords(clientX, clientY);
 
-      if (prevMx > -9000) {
-        const ddx = x - prevMx;
-        const ddy = y - prevMy;
-        mouseSpeed = Math.max(12, Math.sqrt(ddx * ddx + ddy * ddy));
-      } else {
-        mouseSpeed = 22;
-      }
-      prevMx = x;
-      prevMy = y;
       pointerRef.current.x = x;
       pointerRef.current.y = y;
       pointerRef.current.active = true;
-
-      // On active drag / touch rub: gentle, localized tactile separation
-      const isMobile = cssW < 540;
-      const rubRadius = isMobile ? Math.min(38, mcRadius * 0.6) : Math.max(65, mcRadius * 1.0);
-      const rubRadiusSq = rubRadius * rubRadius;
-      const rubPushMax = isMobile ? 2.5 : 6.0;
-      for (let i = 0; i < count; i++) {
-        const dx = ox[i] - x;
-        const dy = oy[i] - y;
-        const distSq = dx * dx + dy * dy;
-        if (distSq < rubRadiusSq) {
-          const dist = Math.max(1, Math.sqrt(distSq));
-          const nx = dx / dist;
-          const ny = dy / dist;
-          const falloff = 1 - dist / rubRadius;
-          const rubPush = falloff * rubPushMax;
-          repX[i] += nx * rubPush;
-          repY[i] += ny * rubPush;
-        }
-      }
     };
 
     const onDown = (e) => {
@@ -485,44 +446,28 @@ export default function ParticleText(props) {
       const clientY = e.touches && e.touches.length > 0 ? e.touches[0].clientY : e.clientY;
       const { x, y } = getCoords(clientX, clientY);
 
-      prevMx = x;
-      prevMy = y;
-      mouseSpeed = 25;
       pointerRef.current.x = x;
       pointerRef.current.y = y;
       pointerRef.current.active = true;
-
-      // Tap / Click separation shockwave:
-      triggerDisperse(x, y, 1.25);
     };
 
     const onLeave = () => {
       pointerRef.current.x = -99999;
       pointerRef.current.y = -99999;
       pointerRef.current.active = false;
-      prevMx = -99999;
-      prevMy = -99999;
     };
 
-    const onClick = (e) => {
-      if (!mcEnabled) return;
-      const { x, y } = getCoords(e.clientX, e.clientY);
-      triggerDisperse(x, y, 1.5);
-    };
+    container.addEventListener('pointermove', onMove);
+    container.addEventListener('pointerdown', onDown);
+    container.addEventListener('pointerup', onLeave);
+    container.addEventListener('pointerleave', onLeave);
+    container.addEventListener('pointercancel', onLeave);
 
-    canvas.addEventListener('pointermove', onMove);
-    canvas.addEventListener('pointerdown', onDown);
-    canvas.addEventListener('pointerup', onLeave);
-    canvas.addEventListener('pointerleave', onLeave);
-    canvas.addEventListener('pointercancel', onLeave);
-
-    // Dedicated touch listeners for mobile rub and tap
-    canvas.addEventListener('touchstart', onDown, { passive: true });
-    canvas.addEventListener('touchmove', onMove, { passive: true });
-    canvas.addEventListener('touchend', onLeave, { passive: true });
-    canvas.addEventListener('touchcancel', onLeave, { passive: true });
-
-    canvas.addEventListener('click', onClick);
+    // Dedicated touch listeners for mobile drag
+    container.addEventListener('touchstart', onDown, { passive: true });
+    container.addEventListener('touchmove', onMove, { passive: true });
+    container.addEventListener('touchend', onLeave, { passive: true });
+    container.addEventListener('touchcancel', onLeave, { passive: true });
 
     let containerIo = null;
     let heroIo = null;
@@ -622,7 +567,7 @@ export default function ParticleText(props) {
     const formMs = Math.max(0, resolveDuration(transition) * 1000);
 
     const drawFrame = () => {
-      ctx.clearRect(0, 0, cssW, cssH);
+      ctx.clearRect(-bleed, -bleed, cssW + bleed * 2, cssH + bleed * 2);
 
       const pr = pointerRef.current;
 
@@ -635,6 +580,7 @@ export default function ParticleText(props) {
 
       const dt = Math.min(64, Math.max(0, now - last));
       lastFrameRef.current = now;
+      const dtSec = dt > 0 ? dt / 1000 : 1 / 60;
       const reverse = reverseRef.current;
       const target = reverse ? 0 : 1;
       let v = formValRef.current;
@@ -654,17 +600,15 @@ export default function ParticleText(props) {
 
       const factor = easeFn(v);
 
-      const hitSpeed = mouseSpeed;
-      mouseSpeed *= 0.88;
       const active = !forming && mcEnabled && pr.active;
       if (active) {
-        const lerpFactor = Math.max(0.08, 0.3 - hitSpeed * 0.006);
+        const ptrAlpha = 1 - Math.exp(-30 * dtSec);
         if (smoothX < -9000) {
           smoothX = pr.x;
           smoothY = pr.y;
         } else {
-          smoothX += (pr.x - smoothX) * lerpFactor;
-          smoothY += (pr.y - smoothY) * lerpFactor;
+          smoothX += (pr.x - smoothX) * ptrAlpha;
+          smoothY += (pr.y - smoothY) * ptrAlpha;
         }
       } else {
         smoothX = -99999;
@@ -672,10 +616,10 @@ export default function ParticleText(props) {
       }
       const mx = smoothX;
       const my = smoothY;
-      const isMobile = cssW < 540;
-      const repCutoff = isMobile ? Math.min(30, mcRadius * 0.5) : Math.max(1, mcRadius);
+      const repCutoff = Math.max(1, mcRadius);
       const repCutoffSq = repCutoff * repCutoff;
-      const rF = isMobile ? Math.min(10, mcForce * 0.35) : mcForce;
+      const pushAlpha = 1 - Math.exp(-20 * dtSec);
+      const returnDecay = Math.exp(-9 * dtSec);
 
       for (let b = 0; b < buckets.length; b++) buckets[b].length = 0;
 
@@ -695,38 +639,34 @@ export default function ParticleText(props) {
           const dx = oxi - mx;
           const dy = oyi - my;
           const distSq = dx * dx + dy * dy;
-          if (distSq > 0 && distSq < repCutoffSq) {
+          if (distSq < repCutoffSq) {
             const dist = Math.sqrt(distSq);
-            const nx = dx / dist;
-            const ny = dy / dist;
-            const falloff = 1 - dist / repCutoff;
-            const push = falloff * hitSpeed * rF * (isMobile ? 0.02 : 0.05);
-            repX[i] += nx * push;
-            repY[i] += ny * push;
-            const targetRepX = nx * (repCutoff - dist);
-            const targetRepY = ny * (repCutoff - dist);
-            repX[i] += (targetRepX - repX[i]) * (isMobile ? 0.08 : 0.06);
-            repY[i] += (targetRepY - repY[i]) * (isMobile ? 0.08 : 0.06);
+            let nx, ny;
+            if (dist < 0.001) {
+              const angle = i * 2.399963;
+              nx = Math.cos(angle);
+              ny = Math.sin(angle);
+            } else {
+              nx = dx / dist;
+              ny = dy / dist;
+            }
+            const pushDist = repCutoff - dist;
+            const targetRepX = nx * pushDist;
+            const targetRepY = ny * pushDist;
+            repX[i] += (targetRepX - repX[i]) * pushAlpha;
+            repY[i] += (targetRepY - repY[i]) * pushAlpha;
             inZone = true;
           }
         }
         if (!inZone) {
-          repX[i] *= (isMobile ? 0.91 : 0.96);
-          repY[i] *= (isMobile ? 0.91 : 0.96);
+          repX[i] *= returnDecay;
+          repY[i] *= returnDecay;
+          if (Math.abs(repX[i]) < 0.01) repX[i] = 0;
+          if (Math.abs(repY[i]) < 0.01) repY[i] = 0;
         }
 
-        // Hard clamp displacement so particles never travel outside their zone
-        const maxDisp = isMobile ? 18 : 45;
-        const curDispSq = repX[i] * repX[i] + repY[i] * repY[i];
-        if (curDispSq > maxDisp * maxDisp) {
-          const curDisp = Math.sqrt(curDispSq);
-          repX[i] = (repX[i] / curDisp) * maxDisp;
-          repY[i] = (repY[i] / curDisp) * maxDisp;
-        }
-
-        // Strictly clamp px and py inside canvas boundaries
-        px[i] = Math.max(1, Math.min(cssW - 1, oxi + repX[i]));
-        py[i] = Math.max(1, Math.min(cssH - 1, oyi + repY[i]));
+        px[i] = oxi + repX[i];
+        py[i] = oyi + repY[i];
 
         buckets[cIdx[i]].push(i);
       }
@@ -765,16 +705,19 @@ export default function ParticleText(props) {
     if (isStatic) {
       staticDraw();
       return () => {
-        canvas.removeEventListener('pointermove', onMove);
-        canvas.removeEventListener('pointerdown', onDown);
-        canvas.removeEventListener('pointerup', onLeave);
-        canvas.removeEventListener('pointerleave', onLeave);
-        canvas.removeEventListener('pointercancel', onLeave);
-        canvas.removeEventListener('touchstart', onDown);
-        canvas.removeEventListener('touchmove', onMove);
-        canvas.removeEventListener('touchend', onLeave);
-        canvas.removeEventListener('touchcancel', onLeave);
-        canvas.removeEventListener('click', onClick);
+        disposed = true;
+        if (typeof document !== 'undefined' && document.fonts) {
+          document.fonts.removeEventListener?.('loadingdone', onFontsLoaded);
+        }
+        container.removeEventListener('pointermove', onMove);
+        container.removeEventListener('pointerdown', onDown);
+        container.removeEventListener('pointerup', onLeave);
+        container.removeEventListener('pointerleave', onLeave);
+        container.removeEventListener('pointercancel', onLeave);
+        container.removeEventListener('touchstart', onDown);
+        container.removeEventListener('touchmove', onMove);
+        container.removeEventListener('touchend', onLeave);
+        container.removeEventListener('touchcancel', onLeave);
         removeTriggers();
         ro.disconnect();
       };
@@ -787,17 +730,20 @@ export default function ParticleText(props) {
     rafRef.current = requestAnimationFrame(loop);
 
     return () => {
+      disposed = true;
+      if (typeof document !== 'undefined' && document.fonts) {
+        document.fonts.removeEventListener?.('loadingdone', onFontsLoaded);
+      }
       if (rafRef.current != null) cancelAnimationFrame(rafRef.current);
-      canvas.removeEventListener('pointermove', onMove);
-      canvas.removeEventListener('pointerdown', onDown);
-      canvas.removeEventListener('pointerup', onLeave);
-      canvas.removeEventListener('pointerleave', onLeave);
-      canvas.removeEventListener('pointercancel', onLeave);
-      canvas.removeEventListener('touchstart', onDown);
-      canvas.removeEventListener('touchmove', onMove);
-      canvas.removeEventListener('touchend', onLeave);
-      canvas.removeEventListener('touchcancel', onLeave);
-      canvas.removeEventListener('click', onClick);
+      container.removeEventListener('pointermove', onMove);
+      container.removeEventListener('pointerdown', onDown);
+      container.removeEventListener('pointerup', onLeave);
+      container.removeEventListener('pointerleave', onLeave);
+      container.removeEventListener('pointercancel', onLeave);
+      container.removeEventListener('touchstart', onDown);
+      container.removeEventListener('touchmove', onMove);
+      container.removeEventListener('touchend', onLeave);
+      container.removeEventListener('touchcancel', onLeave);
       removeTriggers();
       ro.disconnect();
     };
@@ -814,6 +760,7 @@ export default function ParticleText(props) {
     mcEnabled,
     mcRadius,
     mcForce,
+    canvasBleed,
     fontSize,
     autoFit,
     transitionKey,
@@ -829,7 +776,11 @@ export default function ParticleText(props) {
         height: '100%',
         minWidth: 0,
         minHeight: 250,
-        overflow: 'hidden',
+        overflow: 'visible',
+        touchAction: 'none',
+        cursor: 'pointer',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
         ...style,
       }}
     >
@@ -837,12 +788,14 @@ export default function ParticleText(props) {
         ref={canvasRef}
         style={{
           position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
+          left: -canvasBleed,
+          top: -canvasBleed,
+          width: `calc(100% + ${canvasBleed * 2}px)`,
+          height: `calc(100% + ${canvasBleed * 2}px)`,
+          maxWidth: 'none',
+          maxHeight: 'none',
           display: 'block',
-          touchAction: 'none',
-          cursor: 'pointer',
+          pointerEvents: 'none',
           userSelect: 'none',
           WebkitUserSelect: 'none',
         }}

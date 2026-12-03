@@ -26,7 +26,7 @@ export default function Contact() {
   const socialLinks = [
     { label: 'Behance', url: 'https://www.behance.net/elitegraphics9' },
     { label: 'Instagram', url: 'https://www.instagram.com/elite_studios_siddapura/?__pwa=1' },
-    { label: 'YouTube', url: 'https://www.youtube.com/@EliteGraphicsSiddapura' },
+    { label: 'YouTube', url: 'https://www.youtube.com/@elitestudiossiddapura' },
     { label: 'Facebook', url: 'https://www.facebook.com/share/18Ku7beirK/' }
   ];
 

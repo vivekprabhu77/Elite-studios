@@ -101,26 +101,26 @@ export default function Hero() {
   }, []);
 
   // Compute responsive radial ellipse radius for circular formation (contained within viewport, ample gap)
-  let rx = 240;
-  let ry = 215;
+  let rx = 255;
+  let ry = 225;
   if (windowWidth >= 1440) {
+    rx = 275;
+    ry = 240;
+  } else if (windowWidth >= 1200) {
     rx = 255;
     ry = 225;
-  } else if (windowWidth >= 1200) {
-    rx = 240;
-    ry = 210;
   } else if (windowWidth >= 1024) {
-    rx = 215;
-    ry = 190;
+    rx = 225;
+    ry = 200;
   } else if (windowWidth >= 768) {
-    rx = 190;
-    ry = 170;
+    rx = 195;
+    ry = 175;
   } else if (windowWidth >= 480) {
-    rx = 155;
-    ry = 140;
+    rx = 160;
+    ry = 145;
   } else {
-    rx = 125;
-    ry = 115;
+    rx = 130;
+    ry = 120;
   }
 
   // Smooth hover handlers with debounce to prevent any micro-flickering across gaps
@@ -250,7 +250,7 @@ export default function Hero() {
         >
           {/* Unified Hover/Touch Interactive Stage */}
           <div
-            className="relative w-full max-w-[460px] sm:max-w-[500px] lg:max-w-[530px] xl:max-w-[570px] aspect-square flex items-center justify-center cursor-pointer touch-manipulation group/stage"
+            className="relative w-full max-w-[460px] sm:max-w-[520px] lg:max-w-[580px] xl:max-w-[640px] aspect-square flex items-center justify-center cursor-pointer touch-manipulation group/stage"
             onMouseEnter={handleMouseEnter}
             onMouseLeave={handleMouseLeave}
             onClick={handleTouchToggle}
@@ -307,7 +307,7 @@ export default function Hero() {
             </svg>
 
             {/* Central Hero Artwork Image (User-supplied transparent hero.png) */}
-            <div className="relative z-10 w-[60%] max-w-[270px] sm:max-w-[310px] lg:max-w-[340px] flex items-center justify-center">
+            <div className="relative z-10 w-[78%] sm:w-[76%] max-w-[350px] sm:max-w-[400px] lg:max-w-[440px] xl:max-w-[475px] flex items-center justify-center">
               <img
                 src={heroImg}
                 alt="Elite Studios Creative Hub"
